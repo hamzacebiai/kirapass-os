@@ -9,6 +9,19 @@ import { getRequestContext } from '../../common/request-context';
 import { CreateLeaseDto } from './dto/create-lease.dto';
 import { UpdateLeaseDto } from './dto/update-lease.dto';
 
+// Native month helpers (avoid a date-fns install on this environment).
+function addMonths(base: Date, n: number): Date {
+  const d = new Date(base);
+  d.setMonth(d.getMonth() + n);
+  return d;
+}
+function monthsInclusive(start: Date, end: Date): number {
+  const diff =
+    (end.getFullYear() - start.getFullYear()) * 12 +
+    (end.getMonth() - start.getMonth());
+  return diff + 1;
+}
+
 @Injectable()
 export class LeaseService {
   constructor(private readonly prisma: TenantPrismaService) {}
@@ -34,9 +47,10 @@ export class LeaseService {
 
   async create(dto: CreateLeaseDto) {
     await this.assertUnitOwned(dto.unitId);
-    return this.prisma.lease.create({
+    const agencyId = this.agencyId();
+    const lease = await this.prisma.lease.create({
       data: {
-        agencyId: this.agencyId(),
+        agencyId,
         unitId: dto.unitId,
         startDate: new Date(dto.startDate),
         endDate: new Date(dto.endDate),
@@ -45,6 +59,26 @@ export class LeaseService {
         notes: dto.notes ?? null,
       },
     });
+
+    // Post-hook: auto-generate one PENDING RentSchedule per month of the term
+    // (dueDate on the start day of each month, amount = rentAmount). Only for
+    // this newly created lease — existing leases/schedules are untouched.
+    const start = new Date(dto.startDate);
+    const end = new Date(dto.endDate);
+    const months = monthsInclusive(start, end);
+    if (months > 0) {
+      await this.prisma.rentSchedule.createMany({
+        data: Array.from({ length: months }, (_, i) => ({
+          agencyId,
+          leaseId: lease.id,
+          tenantId: lease.tenantId ?? null,
+          dueDate: addMonths(start, i),
+          amount: dto.rentAmount,
+        })),
+      });
+    }
+
+    return lease;
   }
 
   // Auto-scoped (findMany) by tenant middleware; SYSTEM_ADMIN sees all.

@@ -8,7 +8,14 @@ import { LeaseService } from './lease.service';
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
 
 const prisma = {
-  lease: { findMany: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+  lease: {
+    findMany: jest.fn(),
+    findFirst: jest.fn(),
+    update: jest.fn(),
+    create: jest.fn(),
+  },
+  unit: { findFirst: jest.fn() },
+  rentSchedule: { createMany: jest.fn() },
 };
 
 describe('LeaseService', () => {
@@ -54,5 +61,38 @@ describe('LeaseService', () => {
     prisma.lease.update.mockResolvedValue({ id: 'l1', status: 'TERMINATED' });
     const result = await service.terminate('l1');
     expect(result.status).toBe('TERMINATED');
+  });
+
+  it('auto-schedule: creates one PENDING schedule per month (inclusive)', async () => {
+    prisma.unit.findFirst.mockResolvedValue({ id: 'unit-1', agencyId: 'agency-1' });
+    prisma.lease.create.mockResolvedValue({ id: 'lease-1', tenantId: null });
+    await service.create({
+      unitId: 'unit-1',
+      startDate: '2026-08-01',
+      endDate: '2027-07-31',
+      rentAmount: 15000,
+    });
+    expect(prisma.rentSchedule.createMany).toHaveBeenCalledTimes(1);
+    const data = prisma.rentSchedule.createMany.mock.calls[0][0].data;
+    expect(data).toHaveLength(12);
+    expect(data[0].amount).toBe(15000);
+    expect(data[0].leaseId).toBe('lease-1');
+    expect(data[0].agencyId).toBe('agency-1');
+    expect(new Date(data[0].dueDate).getMonth()).toBe(7); // August
+    expect(new Date(data[0].dueDate).getFullYear()).toBe(2026);
+    expect(new Date(data[11].dueDate).getMonth()).toBe(6); // July
+    expect(new Date(data[11].dueDate).getFullYear()).toBe(2027);
+  });
+
+  it('auto-schedule: single-month term → one schedule', async () => {
+    prisma.unit.findFirst.mockResolvedValue({ id: 'unit-1', agencyId: 'agency-1' });
+    prisma.lease.create.mockResolvedValue({ id: 'lease-2', tenantId: null });
+    await service.create({
+      unitId: 'unit-1',
+      startDate: '2026-08-01',
+      endDate: '2026-08-31',
+      rentAmount: 9000,
+    });
+    expect(prisma.rentSchedule.createMany.mock.calls[0][0].data).toHaveLength(1);
   });
 });
