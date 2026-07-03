@@ -5,6 +5,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../auth/guards/permissions.guard';
 import { Permissions } from '../auth/decorators/permissions.decorator';
 import { Permission } from '../auth/authz/permissions.enum';
+import { UpdateTenantProfileDto } from './dto/update-tenant-profile.dto';
 
 @Controller()
 export class TenantProfileController {
@@ -18,7 +19,7 @@ export class TenantProfileController {
 
   @Patch('tenant-profile/my')
   @UseGuards(TenantJwtAuthGuard)
-  updateMyProfile(@Req() req: any, @Body() dto: any) {
+  updateMyProfile(@Req() req: any, @Body() dto: UpdateTenantProfileDto) {
     return this.svc.update(req.user.tenantId, dto);
   }
 
@@ -31,6 +32,6 @@ export class TenantProfileController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @Permissions(Permission.TenantRead)
   getByTenantId(@Param('tenantId') tenantId: string) {
-    return this.svc.getOrCreate(tenantId);
+    return this.svc.getByAgency(tenantId);
   }
 }

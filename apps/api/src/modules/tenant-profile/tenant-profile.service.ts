@@ -2,10 +2,25 @@
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
 import { getRequestContext } from '../../common/request-context';
 import { randomBytes } from 'node:crypto';
+import { UpdateTenantProfileDto } from './dto/update-tenant-profile.dto';
 
 @Injectable()
 export class TenantProfileService {
   constructor(private readonly prisma: TenantPrismaService) {}
+
+  /**
+   * Agency entrypoint. Verifies the tenant belongs to the caller's agency
+   * BEFORE any profile lookup/creation. `Tenant` is in TENANT_MODELS, so this
+   * findFirst is agency-scoped by the existing middleware — a foreign tenant
+   * returns null → 404, never leaking existence. No isolation logic duplicated.
+   */
+  async getByAgency(tenantId: string) {
+    const tenant = await this.prisma.tenant.findFirst({
+      where: { id: tenantId },
+    });
+    if (!tenant) throw new NotFoundException('Tenant not found');
+    return this.getOrCreate(tenantId);
+  }
 
   async getOrCreate(tenantId: string) {
     const existing = await this.prisma.tenantPublicProfile.findUnique({
@@ -18,7 +33,7 @@ export class TenantProfileService {
     });
   }
 
-  async update(tenantId: string, dto: any) {
+  async update(tenantId: string, dto: UpdateTenantProfileDto) {
     return this.prisma.tenantPublicProfile.update({
       where: { tenantId },
       data: dto,
