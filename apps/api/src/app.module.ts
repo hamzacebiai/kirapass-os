@@ -1,6 +1,7 @@
 ﻿import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { TenantProfileModule } from './modules/tenant-profile/tenant-profile.module';
 import { LeaseReviewModule } from './modules/lease-review/lease-review.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { GlobalExceptionFilter } from './common/errors/global-exception.filter';
@@ -42,6 +43,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     }),
     ScheduleModule.forRoot(),
     LeaseReviewModule,
+    TenantProfileModule,
     SecurityModule,
     MetricsModule,
     AlertingModule,
