@@ -1,6 +1,7 @@
-import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+﻿import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { LeaseReviewModule } from './modules/lease-review/lease-review.module';
 import { ScheduleModule } from '@nestjs/schedule';
 import { GlobalExceptionFilter } from './common/errors/global-exception.filter';
 import { LifecycleService } from './common/production/lifecycle.service';
@@ -40,6 +41,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
       envFilePath: ['../../.env', '.env'],
     }),
     ScheduleModule.forRoot(),
+    LeaseReviewModule,
     SecurityModule,
     MetricsModule,
     AlertingModule,
