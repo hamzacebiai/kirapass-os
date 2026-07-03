@@ -1,12 +1,23 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
 import { getRequestContext } from '../../common/request-context';
+import { ScoreService } from '../score/score.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { UpdatePaymentDto } from './dto/update-payment.dto';
 
 @Injectable()
 export class PaymentService {
-  constructor(private readonly prisma: TenantPrismaService) {}
+  private readonly logger = new Logger(PaymentService.name);
+
+  constructor(
+    private readonly prisma: TenantPrismaService,
+    private readonly score: ScoreService,
+  ) {}
 
   // agencyId derived ONLY from the request context (JWT), never from input.
   private agencyId(): string {
@@ -42,7 +53,7 @@ export class PaymentService {
     if (dto.tenantId) {
       await this.assertTenantOwned(dto.tenantId);
     }
-    return this.prisma.payment.create({
+    const payment = await this.prisma.payment.create({
       data: {
         agencyId: this.agencyId(),
         rentScheduleId: dto.rentScheduleId,
@@ -54,6 +65,30 @@ export class PaymentService {
         notes: dto.notes ?? null,
       },
     });
+    // Best-effort trust-score signal. Payment is the source of truth: a failure
+    // here NEVER rolls back or blocks the settled payment.
+    await this.recordOnTimeScore(dto);
+    return payment;
+  }
+
+  // Derives the on-time signal from the parent schedule's dueDate and records
+  // it via ScoreService. Fully self-contained: never throws to the caller.
+  private async recordOnTimeScore(dto: CreatePaymentDto): Promise<void> {
+    try {
+      const schedule = await this.prisma.rentSchedule.findFirst({
+        where: { id: dto.rentScheduleId },
+      });
+      const tenantId = schedule?.tenantId ?? dto.tenantId ?? null;
+      if (!schedule || !tenantId) return; // no lease/tenant context → skip
+      const onTime = new Date(dto.paidAt) <= new Date(schedule.dueDate);
+      await this.score.recordRentPaid(tenantId, schedule.leaseId, onTime);
+    } catch (err) {
+      this.logger.warn(
+        `Trust-score recording skipped for schedule ${dto.rentScheduleId}: ${
+          err instanceof Error ? err.message : String(err)
+        }`,
+      );
+    }
   }
 
   // Auto-scoped (findMany) by tenant middleware; SYSTEM_ADMIN sees all.

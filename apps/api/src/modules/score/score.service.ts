@@ -212,7 +212,10 @@ export class ScoreService {
     }
   }
 
-  // Record a rent-payment event (to be invoked by the payment/lease flow).
+  // Record a rent-payment event (invoked best-effort by the payment flow).
+  // Idempotent: rent is a monthly signal, so at most ONE RENT_ONTIME event is
+  // kept per cycle-month. Repeated payments in the same month (arrears, split
+  // payments) never create duplicate events.
   async recordRentPaid(
     tenantId: string,
     leaseId: string,
@@ -220,6 +223,10 @@ export class ScoreService {
   ): Promise<void> {
     const cycle = await this.getOrCreateCycle(tenantId, leaseId);
     const month = new Date().getMonth() + 1;
+    const existing = await this.prisma.scoreEvent.count({
+      where: { cycleId: cycle.id, month, category: 'RENT_ONTIME' },
+    });
+    if (existing > 0) return; // deterministic dedup: one rent signal per month
     await this.prisma.scoreEvent.create({
       data: {
         cycleId: cycle.id,

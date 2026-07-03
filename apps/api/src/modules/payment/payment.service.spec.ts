@@ -6,15 +6,21 @@ import { Test } from '@nestjs/testing';
 import { NotFoundException } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
+import { ScoreService } from '../score/score.service';
 
 const prisma = { payment: { findMany: jest.fn(), findFirst: jest.fn() } };
+const score = { recordRentPaid: jest.fn() };
 
 describe('PaymentService', () => {
   let service: PaymentService;
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
-      providers: [PaymentService, { provide: TenantPrismaService, useValue: prisma }],
+      providers: [
+        PaymentService,
+        { provide: TenantPrismaService, useValue: prisma },
+        { provide: ScoreService, useValue: score },
+      ],
     }).compile();
     service = moduleRef.get(PaymentService);
     jest.clearAllMocks();

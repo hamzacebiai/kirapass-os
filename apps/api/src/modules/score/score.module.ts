@@ -5,5 +5,6 @@ import { ScoreController, TenantScoreController } from './score.controller';
 @Module({
   controllers: [ScoreController, TenantScoreController],
   providers: [ScoreService],
+  exports: [ScoreService],
 })
 export class ScoreModule {}
