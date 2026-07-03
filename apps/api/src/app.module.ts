@@ -17,8 +17,6 @@ import { TenantAuthModule } from './modules/tenant-auth/tenant-auth.module';
 import { OwnerModule } from './modules/owner/owner.module';
 import { MessagingModule } from './modules/messaging/messaging.module';
 import { ScoreModule } from './modules/score/score.module';
-import { ReviewModule } from './modules/review/review.module';
-import { ProfileModule } from './modules/profile/profile.module';
 import { RentScheduleModule } from './modules/rent-schedule/rent-schedule.module';
 import { PaymentModule } from './modules/payment/payment.module';
 import { PrismaModule } from './common/prisma/prisma.module';
@@ -63,8 +61,6 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     OwnerModule,
     MessagingModule,
     ScoreModule,
-    ReviewModule,
-    ProfileModule,
     RentScheduleModule,
     PaymentModule,
     DashboardModule,
