@@ -988,22 +988,28 @@ Yeni belge oluşturmadan önce bu hiyerarşide nereye gireceği belirlenmelidir.
 
 ```
 KALICI (asla silinmez, Founder onayı ile değişir):
-  1. Founder Manifesto (AIOS P9)       ← Şirketin ruhu
-  2. Architecture Freeze v1.0 (bu belge) ← Teknik hakikat
-  3. AIOS P1–P10                        ← Governance koordinasyon
-  4. CLAUDE.md (her repo'da)            ← Operasyonel kurallar
-  5. ADR (Architecture Decision Records) ← Mimari kararlar [HENÜZ YOK]
+  1. Founder Manifesto (AIOS P9)            <- Şirketin ruhu
+  2. Architecture Freeze v1 Final (bu belge) <- Teknik hakikat ve değişmez kısıtlar
+  3. ENGINEERING_BRAIN/ (P3, 15 modül)      <- Mühendislik anayasası
+  4. AIOS P1-P10                             <- Governance koordinasyon
+  5. docs/constitution/ (Layer 1-3)          <- Proje · mühendislik · çalışma
+  6. CLAUDE.md (her repo'da)                 <- Execution bootstrap
+  7. ADR (Architecture Decision Records)     <- Mimari kararlar
 
 GEÇİCİ (sprint sonunda silinebilir):
-  6. Sprint Belgeleri
-  7. PR Tanımları
-  8. Task ve Bug Raporları
-  9. Konuşma Bağlamı
+  8. Sprint Belgeleri
+  9. PR Tanımları
+  10. Task ve Bug Raporları
+  11. Konuşma Bağlamı
 
 ÖNCELIK KURALI:
   Çelişki olursa üst sıra kazanır.
-  Teknik Kural (CLAUDE.md) < Mimari Karar (ADR) <
-  Architecture Freeze < AIOS < Founder Manifesto
+  CLAUDE.md < ADR < docs/constitution
+  Engineering Brain < Architecture Freeze
+  AIOS < Founder Manifesto
+
+  Otorite hiyerarşisinin tam tanımı için:
+  ENGINEERING_BRAIN/03_SOURCE_OF_TRUTH/SOURCE_OF_TRUTH.md
 
 PRENSIP: Daha az belge, daha net belge.
   Yeni belge yaratmadan önce mevcut belgeye ekle.
