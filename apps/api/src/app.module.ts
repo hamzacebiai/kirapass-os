@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { GlobalExceptionFilter } from './common/errors/global-exception.filter';
 import { LifecycleService } from './common/production/lifecycle.service';
 import { HealthModule } from './modules/health/health.module';
@@ -38,6 +39,7 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
       isGlobal: true,
       envFilePath: ['../../.env', '.env'],
     }),
+    ScheduleModule.forRoot(),
     SecurityModule,
     MetricsModule,
     AlertingModule,

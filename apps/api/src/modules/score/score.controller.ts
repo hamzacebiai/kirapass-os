@@ -43,6 +43,6 @@ export class TenantScoreController {
 
   @Get('my')
   getMyScore(@Req() req: { user?: { tenantId?: string } }) {
-    return this.score.getMyScore(req.user?.tenantId ?? '');
+    return this.score.getTenantScore(req.user?.tenantId ?? '');
   }
 }

@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { BadgeType, ScoreCategory } from '@prisma/client';
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
 import { CreateScoreEventDto } from './dto/create-score-event.dto';
@@ -159,29 +160,204 @@ export class ScoreService {
     }
   }
 
-  // AGENCY view of a tenant's score (agency-scoped by middleware + tenantId).
-  async getTenantScore(tenantId: string) {
+  // Monthly cron — runs at 00:00 on the 1st of every month. No request context
+  // → not agency-scoped → iterates ALL agencies' active cycles (system job).
+  @Cron(CronExpression.EVERY_1ST_DAY_OF_MONTH_AT_MIDNIGHT)
+  async computeMonthlyScores(): Promise<void> {
     const cycles = await this.prisma.tenantScoreCycle.findMany({
-      where: { tenantId },
-      include: { snapshots: { orderBy: { month: 'asc' } } },
-      orderBy: { cycleYear: 'desc' },
+      where: { status: 'ACTIVE' },
+      include: { lease: true },
     });
-    const badges = await this.prisma.tenantBadge.findMany({
-      where: { tenantId },
-    });
-    return { cycles, badges };
+    for (const cycle of cycles) {
+      await this.computeCycleMonth(cycle);
+    }
   }
 
-  // TENANT view of OWN score. tenantId comes ONLY from the JWT.
-  async getMyScore(tenantId: string) {
-    const cycles = await this.prisma.tenantScoreCycle.findMany({
+  // Compute (idempotent) the current month's snapshot for one cycle.
+  async computeCycleMonth(cycle: any): Promise<void> {
+    const month = new Date().getMonth() + 1; // 1-12
+    const existing = await this.prisma.monthlyScoreSnapshot.findUnique({
+      where: { cycleId_month: { cycleId: cycle.id, month } },
+    });
+    if (existing) return;
+
+    const events = await this.prisma.scoreEvent.findMany({
+      where: { cycleId: cycle.id, month },
+    });
+    const totalPoints = Math.min(
+      events.reduce((sum, e) => sum + e.points, 0),
+      MAX_MONTHLY_SCORE,
+    );
+    const isPerfect = totalPoints === MAX_MONTHLY_SCORE;
+
+    await this.prisma.monthlyScoreSnapshot.create({
+      data: { cycleId: cycle.id, month, totalPoints, isPerfect },
+    });
+    await this.evaluateBadges(cycle.tenantId, cycle.id);
+
+    // End of the 12-month term → reward (with joker tolerance) or break the cycle.
+    if (month === 12) {
+      const perfectMonths = await this.prisma.monthlyScoreSnapshot.count({
+        where: { cycleId: cycle.id, isPerfect: true },
+      });
+      const threshold = cycle.jokerUsed ? 11 : 12;
+      if (perfectMonths >= threshold) {
+        await this.createRewardClaim(cycle);
+      } else {
+        await this.prisma.tenantScoreCycle.update({
+          where: { id: cycle.id },
+          data: { status: 'BROKEN' },
+        });
+      }
+    }
+  }
+
+  // Record a rent-payment event (to be invoked by the payment/lease flow).
+  async recordRentPaid(
+    tenantId: string,
+    leaseId: string,
+    onTime: boolean,
+  ): Promise<void> {
+    const cycle = await this.getOrCreateCycle(tenantId, leaseId);
+    const month = new Date().getMonth() + 1;
+    await this.prisma.scoreEvent.create({
+      data: {
+        cycleId: cycle.id,
+        month,
+        category: 'RENT_ONTIME',
+        points: onTime ? SCORE_POINTS.RENT_ONTIME : 0,
+      },
+    });
+  }
+
+  // Record a login event; the 3rd login of the month awards the point.
+  async recordLogin(tenantId: string, leaseId: string): Promise<void> {
+    const cycle = await this.getOrCreateCycle(tenantId, leaseId);
+    const month = new Date().getMonth() + 1;
+    const existing = await this.prisma.scoreEvent.count({
+      where: { cycleId: cycle.id, month, category: 'LOGIN_ACTIVITY' },
+    });
+    if (existing >= 3) return; // cap at 3 login events/month
+    await this.prisma.scoreEvent.create({
+      data: { cycleId: cycle.id, month, category: 'LOGIN_ACTIVITY', points: 0 },
+    });
+    if (existing + 1 === 3) {
+      await this.prisma.scoreEvent.create({
+        data: {
+          cycleId: cycle.id,
+          month,
+          category: 'LOGIN_ACTIVITY',
+          points: SCORE_POINTS.LOGIN_ACTIVITY,
+        },
+      });
+    }
+  }
+
+  // Summarized score for the portal (latest cycle). Used by both agency and
+  // tenant endpoints; tenantId is always sourced from the caller's identity.
+  async getTenantScore(tenantId: string) {
+    const cycle = await this.prisma.tenantScoreCycle.findFirst({
       where: { tenantId },
       include: { snapshots: { orderBy: { month: 'asc' } } },
-      orderBy: { cycleYear: 'desc' },
+      orderBy: { startedAt: 'desc' },
     });
+    if (!cycle) return { score: 0, badge: null, months: [] };
+    // Badges belong to the Tenant (not the cycle) → query separately.
     const badges = await this.prisma.tenantBadge.findMany({
       where: { tenantId },
     });
-    return { cycles, badges };
+    const totalPoints = cycle.snapshots.reduce((s, m) => s + m.totalPoints, 0);
+    const latestBadge = [...badges].sort(
+      (a, b) => new Date(b.earnedAt).getTime() - new Date(a.earnedAt).getTime(),
+    )[0];
+    return {
+      score: totalPoints,
+      badge: latestBadge?.badgeType ?? null,
+      months: cycle.snapshots,
+      cycleStatus: cycle.status,
+      jokerUsed: cycle.jokerUsed,
+    };
+  }
+
+  private async getOrCreateCycle(tenantId: string, leaseId: string) {
+    const existing = await this.prisma.tenantScoreCycle.findFirst({
+      where: { tenantId, leaseId, status: 'ACTIVE' },
+    });
+    if (existing) return existing;
+    const lease = await this.prisma.lease.findUnique({ where: { id: leaseId } });
+    if (!lease) throw new NotFoundException('Lease not found');
+    return this.prisma.tenantScoreCycle.create({
+      data: {
+        tenantId,
+        leaseId,
+        agencyId: lease.agencyId,
+        cycleYear: new Date().getFullYear(),
+        startedAt: new Date(),
+      },
+    });
+  }
+
+  private async evaluateBadges(tenantId: string, cycleId: string) {
+    const snapshots = await this.prisma.monthlyScoreSnapshot.findMany({
+      where: { cycleId },
+      orderBy: { month: 'asc' },
+    });
+    const consecutive8Plus = this.consecutiveCount(snapshots, 8);
+    const consecutive9Plus = this.consecutiveCount(snapshots, 9);
+    const perfect12 = snapshots.filter((s) => s.isPerfect).length;
+
+    let badge: BadgeType | null = null;
+    if (perfect12 >= 12) badge = 'PLATINUM';
+    else if (consecutive9Plus >= 9) badge = 'GOLD';
+    else if (consecutive8Plus >= 6) badge = 'SILVER';
+    else if (consecutive8Plus >= 3) badge = 'BRONZE';
+
+    if (badge) {
+      const exists = await this.prisma.tenantBadge.findFirst({
+        where: { tenantId, badgeType: badge },
+      });
+      if (!exists) {
+        await this.prisma.tenantBadge.create({
+          data: { tenantId, badgeType: badge },
+        });
+      }
+    }
+  }
+
+  private consecutiveCount(
+    snapshots: { totalPoints: number }[],
+    minPoints: number,
+  ): number {
+    let max = 0;
+    let current = 0;
+    for (const s of snapshots) {
+      if (s.totalPoints >= minPoints) {
+        current++;
+        max = Math.max(max, current);
+      } else {
+        current = 0;
+      }
+    }
+    return max;
+  }
+
+  private async createRewardClaim(cycle: any) {
+    const existing = await this.prisma.rewardClaim.findFirst({
+      where: { cycleId: cycle.id },
+    });
+    if (existing) return;
+    await this.prisma.rewardClaim.create({
+      data: {
+        cycleId: cycle.id,
+        tenantId: cycle.tenantId,
+        leaseId: cycle.leaseId,
+        rentAmount: cycle.lease.rentAmount,
+        status: 'ELIGIBLE',
+      },
+    });
+    await this.prisma.tenantScoreCycle.update({
+      where: { id: cycle.id },
+      data: { status: 'COMPLETED' },
+    });
   }
 }
