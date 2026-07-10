@@ -2,12 +2,16 @@ import { Controller, Get, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { TenantPrismaService } from '../../common/prisma/tenant-prisma.service';
 import { DiagnosticsGuard } from '../../common/security/diagnostics.guard';
+import { QueueService } from '../../common/queue/queue.service';
 
 @Controller('health')
 export class HealthController {
   private readonly startedAt = Date.now();
 
-  constructor(private readonly prisma: TenantPrismaService) {}
+  constructor(
+    private readonly prisma: TenantPrismaService,
+    private readonly queue: QueueService,
+  ) {}
 
   // Unchanged (backward compatible).
   @Get()
@@ -36,9 +40,12 @@ export class HealthController {
     } catch {
       db = false;
     }
+    // Queue/Redis status is informational — it does NOT gate readiness (Redis is
+    // optional infra with no business jobs yet). health() never throws.
+    const queues = await this.queue.health();
     res
       .status(db ? 200 : 503)
-      .json({ status: db ? 'ok' : 'degraded', check: 'readiness', db });
+      .json({ status: db ? 'ok' : 'degraded', check: 'readiness', db, queues });
   }
 
   // Diagnostics: version / uptime / memory / env (no secrets). Prod-gated.

@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -7,6 +8,7 @@ import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'node:crypto';
+import { RegisterTenantDto } from './dto/register-tenant.dto';
 
 // Standalone client (mirrors AuthService): tenant-auth queries cross-agency by
 // email/token and must NOT be tenant-scoped by the request middleware.
@@ -58,6 +60,58 @@ export class TenantAuthService {
       },
     });
     return { message: 'Password set successfully' };
+  }
+
+  // PUBLIC marketplace onboarding: a visitor creates a tenant account in the
+  // context of the listing they are applying to. Reuses issueTokens + bcrypt
+  // (no duplicated JWT/refresh/password logic) and returns the SAME shape as
+  // login so the client stores the token identically.
+  async register(dto: RegisterTenantDto) {
+    // Agency is derived from the PUBLISHED listing (Tenant.agencyId is required;
+    // the visitor never picks an agency). Non-published/unknown → 404.
+    const listing = await prisma.listing.findFirst({
+      where: { id: dto.listingId, status: 'PUBLISHED' },
+      select: { agencyId: true },
+    });
+    if (!listing) {
+      throw new NotFoundException('Listing not found');
+    }
+    const existing = await prisma.tenant.findFirst({
+      where: { email: dto.email },
+    });
+    if (existing) {
+      throw new ConflictException('An account with this email already exists');
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    const tenant = await prisma.tenant.create({
+      data: {
+        agencyId: listing.agencyId,
+        firstName: dto.firstName,
+        lastName: dto.lastName,
+        email: dto.email,
+        phone: dto.phone ?? null,
+        passwordHash,
+        passwordSetAt: new Date(),
+        status: 'ACTIVE',
+      },
+    });
+
+    const { token, refreshToken } = await this.issueTokens(
+      tenant.id,
+      tenant.agencyId,
+    );
+    return {
+      token,
+      refreshToken,
+      tenant: {
+        id: tenant.id,
+        email: tenant.email,
+        firstName: tenant.firstName,
+        lastName: tenant.lastName,
+        agencyId: tenant.agencyId,
+      },
+    };
   }
 
   async login(email: string, password: string) {

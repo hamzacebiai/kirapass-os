@@ -32,13 +32,19 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api/v1');
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  // Gate 2: CORS allowlist. Explicit origins via CORS_ORIGINS; production with
-  // no allowlist denies cross-origin (no wildcard); development unchanged.
+  // Gate 2: CORS allowlist. Origins from CORS_ORIGINS (comma-separated) are
+  // added to the built-in dev/Vercel defaults, so a custom production web
+  // domain can be allowlisted via env — no code change, no wildcard.
+  const corsOrigins = (process.env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean);
   app.enableCors({
     origin: [
       'http://localhost:3001',
       'https://kirapass-web.vercel.app',
       /\.vercel\.app$/,
+      ...corsOrigins,
     ],
     credentials: true,
   });

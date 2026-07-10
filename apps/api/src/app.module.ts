@@ -10,6 +10,8 @@ import { HealthModule } from './modules/health/health.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { UsersModule } from './modules/users/users.module';
 import { PropertyModule } from './modules/property/property.module';
+import { ListingModule } from './modules/listing/listing.module';
+import { ApplicationModule } from './modules/application/application.module';
 import { UnitModule } from './modules/unit/unit.module';
 import { LeaseModule } from './modules/lease/lease.module';
 import { TenantModule } from './modules/tenant/tenant.module';
@@ -32,6 +34,11 @@ import { SecurityModule } from './common/security/security.module';
 import { MetricsModule } from './common/metrics/metrics.module';
 import { IncidentModule } from './common/incident/incident.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
+// Engineering infrastructure (SPRINT-001) — global, additive, no business logic.
+import { QueueModule } from './common/queue/queue.module';
+import { MailModule } from './common/mail/mail.module';
+import { ImageModule } from './common/image/image.module';
+import { AiModule } from './common/ai/ai.module';
 
 @Module({
   imports: [
@@ -49,11 +56,17 @@ import { DashboardModule } from './modules/dashboard/dashboard.module';
     ObservabilityModule,
     AuditModule,
     RateLimitModule,
+    QueueModule,
+    MailModule,
+    ImageModule,
+    AiModule,
     PrismaModule,
     HealthModule,
     AuthModule,
     UsersModule,
     PropertyModule,
+    ListingModule,
+    ApplicationModule,
     UnitModule,
     LeaseModule,
     TenantModule,

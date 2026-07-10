@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import { ConfigService } from '@nestjs/config';
@@ -15,6 +15,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: any) {
+    // Role isolation: tenant tokens (type:'tenant') are signed with the same
+    // JWT_SECRET but must NEVER authenticate as an agency principal. Mirrors
+    // TenantJwtStrategy, which rejects agency tokens on tenant endpoints.
+    if (payload?.type === 'tenant') {
+      throw new UnauthorizedException('Not an agency token');
+    }
     const ctx = getRequestContext();
     if (ctx) {
       ctx.userId = payload.sub;

@@ -519,3 +519,141 @@ enum AgencyStatus {
   ACTIVE
   SUSPENDED
 }
+
+// ── Marketplace Core (additive; Rental Core untouched) ──────────────
+// A publishable rental advertisement referencing an existing Property/Unit.
+// References are stored as scalar ids (no @relation) to keep Rental Core
+// models unchanged; ownership is enforced in the service layer (agencyId +
+// property/unit ownership assertions), matching the Payment/Lease template.
+// Marketplace Aggregate Root. Owns ONLY lifecycle, pricing, publication,
+// relations, and timestamps. All presentation data lives in ListingContent
+// (1:1), so this model stays focused on the listing's business state.
+model Listing {
+  id          String        @id @default(uuid())
+  agencyId    String
+  propertyId  String
+  unitId      String
+  title       String
+  monthlyRent Decimal       @db.Decimal(12, 2)
+  deposit     Decimal?      @db.Decimal(12, 2)
+  status      ListingStatus @default(DRAFT)
+  publishedAt DateTime?
+  archivedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  content     ListingContent?
+  media       ListingMedia[]
+
+  @@index([agencyId])
+  @@index([propertyId])
+  @@index([unitId])
+  @@map("listings")
+}
+
+// Presentation entity owned by Listing (1:1). Holds everything needed to render
+// a production marketplace advertisement WITHOUT joining frozen Property/Unit.
+// No lifecycle, no business logic — presentation-only, agency-authored.
+model ListingContent {
+  id              String       @id @default(uuid())
+  listingId       String       @unique
+  description     String?
+  primaryPhotoUrl String?
+  galleryUrls     String[]
+  publicAddress   String?
+  neighborhood    String?
+  roomCount       String?
+  grossArea       Int?
+  netArea         Int?
+  buildingAge     Int?
+  heatingType     HeatingType?
+  furnished       Boolean?
+  monthlyDues     Decimal?     @db.Decimal(12, 2)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  listing         Listing      @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@map("listing_contents")
+}
+
+// Media entity owned by Listing (1:many). Owns all file assets — cover image,
+// ordered gallery, and (future) video/document. Domain model only: no upload,
+// processing, or CDN here. `role` distinguishes the single COVER from GALLERY;
+// `sortOrder` orders the gallery; `optimizationStatus` is a placeholder for a
+// future processing pipeline.
+model ListingMedia {
+  id                 String                  @id @default(uuid())
+  listingId          String
+  url                String
+  type               MediaType               @default(IMAGE)
+  role               MediaRole               @default(GALLERY)
+  sortOrder          Int                     @default(0)
+  altText            String?
+  optimizationStatus MediaOptimizationStatus @default(PENDING)
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+
+  listing            Listing                 @relation(fields: [listingId], references: [id], onDelete: Cascade)
+
+  @@index([listingId])
+  @@index([listingId, role])
+  @@map("listing_media")
+}
+
+enum ListingStatus {
+  DRAFT
+  PUBLISHED
+  PAUSED
+  ARCHIVED
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  DOCUMENT
+}
+
+enum MediaRole {
+  COVER
+  GALLERY
+}
+
+enum MediaOptimizationStatus {
+  PENDING
+  OPTIMIZED
+  FAILED
+}
+
+enum HeatingType {
+  NATURAL_GAS
+  CENTRAL
+  STOVE
+  AIR_CONDITIONING
+  UNDERFLOOR
+  NONE
+}
+
+// A tenant's application to a published Listing. References are scalar ids
+// (no @relation) to keep Rental Core models unchanged; the listing must be
+// PUBLISHED (validated in the service). tenantId comes only from the JWT.
+model Application {
+  id        String            @id @default(uuid())
+  listingId String
+  tenantId  String
+  message   String?
+  status    ApplicationStatus @default(PENDING)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@index([listingId])
+  @@index([tenantId])
+  @@map("applications")
+}
+
+enum ApplicationStatus {
+  PENDING
+  SELECTED
+  REJECTED
+  LEASE_CREATED
+}

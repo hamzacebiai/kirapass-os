@@ -5,5 +5,6 @@ import { LeaseService } from './lease.service';
 @Module({
   controllers: [LeaseController],
   providers: [LeaseService],
+  exports: [LeaseService],
 })
 export class LeaseModule {}
