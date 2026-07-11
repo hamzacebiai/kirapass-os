@@ -86,7 +86,17 @@ const EMPTY_CONTENT = {
 // Preserves the pre-refactor response shape exactly.
 function flatten(listing: any) {
   const { content, ...rest } = listing ?? {};
-  return { ...rest, ...EMPTY_CONTENT, ...(content ?? {}) };
+  // ListingContent is a 1:1 row with its OWN id/listingId/createdAt/updatedAt.
+  // Strip them so the content spread never clobbers the Listing's own id (which
+  // would make getById/publish/update look up a non-existent listing → 404).
+  const {
+    id: _cId,
+    listingId: _cListingId,
+    createdAt: _cCreatedAt,
+    updatedAt: _cUpdatedAt,
+    ...contentFields
+  } = content ?? {};
+  return { ...rest, ...EMPTY_CONTENT, ...contentFields };
 }
 
 // Flatten to the safe PUBLIC shape (Listing safe scalars + safe content).
